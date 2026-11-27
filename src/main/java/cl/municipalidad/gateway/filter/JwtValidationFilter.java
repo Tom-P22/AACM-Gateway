@@ -73,6 +73,11 @@ public class JwtValidationFilter extends OncePerRequestFilter {
             return;
         }
 
+        if ("GET".equals(method) && "/api/v1/canchas/catalogo".equals(path)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         // Revisión de cabeceras
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authHeader == null) {
