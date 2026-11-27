@@ -32,6 +32,8 @@ spring:
               uri: lb://ms-canchas
               predicates:
                 - Path=/api/v1/canchas/v3/api-docs
+              filters:
+                - SetPath=/api/v1/canchas/doc/api-docs
 
             - id: MS-reservas-docs
               uri: lb://ms-reservas
@@ -52,6 +54,8 @@ spring:
               uri: lb://ms-inventario
               predicates:
                 - Path=/api/v1/inventario/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
 
             - id: MS-pagos-docs
               uri: lb://ms-pagos
@@ -67,6 +71,8 @@ spring:
               uri: lb://ms-restricciones
               predicates:
                 - Path=/api/v1/restricciones/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
 
             # =======================================================
             # 2. ENRUTAMIENTO PRINCIPAL DE ENDPOINTS DE NEGOCIO
