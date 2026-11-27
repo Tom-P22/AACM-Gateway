@@ -1,80 +1,82 @@
 package cl.municipalidad.gateway.filter;
 
-import org.junit.jupiter.api.DisplayName;
+import java.nio.charset.StandardCharsets;
+
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
-
-@SpringBootTest
-@AutoConfigureMockMvc
 class JwtValidationFilterTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+    private static final String JWT_SECRET = "clave-de-prueba-local-para-gateway-valida-hs256";
+    private final JwtValidationFilter filter = new JwtValidationFilter(JWT_SECRET);
+    private final MockHttpServletResponse response = new MockHttpServletResponse();
+    private final MockFilterChain chain = new MockFilterChain();
 
-    // TEST 1: Permite libre acceso si el path corresponde a la documentación de Swagger
     @Test
-    @DisplayName("Debe permitir el libre acceso si el path corresponde a la documentación de Swagger")
-    void doFilterInternal_CuandoEsRutaPublica_DebePermitirAccesoSinToken() throws Exception {
-        String rutaPublica = "/swagger-ui.html";
+    void noPublicaRutasInternas() throws Exception {
+        filter.doFilter(new MockHttpServletRequest("GET", "/api/v1/usuarios/internal/recurso"), response, chain);
 
-        mockMvc.perform(get(rutaPublica))
-                .andExpect(status().isNotFound()); 
+        assertEquals(404, response.getStatus());
+        assertNull(chain.getRequest());
     }
 
-    // TEST 2: Deniega el acceso si la petición a un endpoint protegido no cuenta con cabecera Authorization
     @Test
-    @DisplayName("Debe denegar el acceso y retornar 401 si la petición a un endpoint protegido no cuenta con cabecera Authorization")
-    void doFilterInternal_CuandoNoHayTokenEnRutaProtegida_DebeRebotarCon401() throws Exception {
-        String rutaProtegida = "/api/v1/soporte/tickets";
-
-        mockMvc.perform(get(rutaProtegida)
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized())
-                .andExpect(header().exists("X-Gateway-Error"));
+    void permiteDocumentacionYLoginSinToken() throws Exception {
+        for (String path : new String[] {"/swagger-ui/index.html", "/api/v1/auth/login", "/favicon.ico"}) {
+            chain.reset();
+            filter.doFilter(new MockHttpServletRequest("GET", path), response, chain);
+            assertNotNull(chain.getRequest());
+        }
     }
 
-    // TEST 3: Deniega el acceso si la cabecera existe pero no cumple con el formato estructurado Bearer
     @Test
-    @DisplayName("Debe denegar el acceso si la cabecera existe pero no cumple con el formato estructurado Bearer")
-    void doFilterInternal_CuandoTokenTieneFormatoInvalido_DebeRetornar401() throws Exception {
-        String tokenInvalido = "TokenFormatoInvalidoSinPrefijo";
+    void rechazaUnaRutaProtegidaSinToken() throws Exception {
+        filter.doFilter(new MockHttpServletRequest("GET", "/api/v1/canchas"), response, chain);
 
-        mockMvc.perform(get("/api/v1/soporte/tickets")
-                        .header("Authorization", tokenInvalido)
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized())
-                .andExpect(header().string("X-Gateway-Error", "Token invalido o vencido: Formato de token incorrecto."));
+        assertEquals(401, response.getStatus());
+        assertEquals("Falta cabecera Authorization", response.getHeader("X-Gateway-Error"));
+        assertNull(chain.getRequest());
     }
 
-    // TEST 4: Deniega el acceso si el token posee una firma corrupta o alterada maliciosamente
     @Test
-    @DisplayName("Debe denegar el acceso si el token posee una firma corrupta o alterada")
-    void doFilterInternal_CuandoTokenEstaCorrupto_DebeRetornar401() throws Exception {
-        String tokenCorrupto = "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ2ZWNpbm9AZ21haWwuY29tIn0.FirmaFalsaFalsaFalsa";
+    void rechazaUnaCabeceraQueNoEsBearer() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/canchas");
+        request.addHeader("Authorization", "formato-invalido");
+        filter.doFilter(request, response, chain);
 
-        mockMvc.perform(get("/api/v1/soporte/tickets")
-                        .header("Authorization", tokenCorrupto)
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized())
-                .andExpect(header().exists("X-Gateway-Error"));
+        assertEquals(401, response.getStatus());
+        assertEquals("Formato de token incorrecto", response.getHeader("X-Gateway-Error"));
+        assertNull(chain.getRequest());
     }
 
-    // TEST 5: Permite el libre acceso perimetral a recursos estáticos del Gateway
     @Test
-    @DisplayName("Debe ignorar la validación y permitir el paso libre a recursos estáticos del sistema")
-    void doFilterInternal_CuandoEsRecursoEstatico_DebePermitirPasoLimpio() throws Exception {
-        String recursoEstatico = "/favicon.ico";
+    void rechazaUnTokenInvalido() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/canchas");
+        request.addHeader("Authorization", "Bearer token-invalido");
+        filter.doFilter(request, response, chain);
 
-        mockMvc.perform(get(recursoEstatico))
-                .andExpect(status().isNotFound());
+        assertEquals(401, response.getStatus());
+        assertNull(chain.getRequest());
+    }
+
+    @Test
+    void permiteUnTokenValidoEnUnaRutaProtegida() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/canchas");
+        String token = Jwts.builder().claim("email", "vecino@example.com")
+                .signWith(Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8))).compact();
+        request.addHeader("Authorization", "Bearer " + token);
+        filter.doFilter(request, response, chain);
+
+        assertNotNull(chain.getRequest());
+        assertEquals("vecino@example.com",
+                ((jakarta.servlet.http.HttpServletRequest) chain.getRequest()).getHeader("X-User-Email"));
     }
 }

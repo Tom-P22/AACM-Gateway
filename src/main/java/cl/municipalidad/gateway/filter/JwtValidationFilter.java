@@ -1,6 +1,7 @@
 package cl.municipalidad.gateway.filter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
@@ -8,10 +9,14 @@ import java.util.List;
 import javax.crypto.SecretKey;
 
 import org.springframework.core.annotation.Order;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -25,9 +30,14 @@ import jakarta.servlet.http.HttpServletResponse;
 @Order(-1) //Pone en la lista de prioridad que este filtro se ejecute primero
 public class JwtValidationFilter extends OncePerRequestFilter {
 
-    private final SecretKey CLAVE_SECRETA = Keys.hmacShaKeyFor(
-            "ClaveUltraSecretaEInviolableParaLaMunicipalidad2026!".getBytes()
-    );
+    private static final PathPattern INTERNAL_PATH =
+            PathPatternParser.defaultInstance.parse("/api/v1/{servicio}/internal/{*rest}");
+
+    private final SecretKey jwtKey;
+
+    public JwtValidationFilter(@Value("${JWT_SECRET}") String jwtSecret) {
+        this.jwtKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -35,6 +45,11 @@ public class JwtValidationFilter extends OncePerRequestFilter {
 
         String path = request.getRequestURI();
         String method = request.getMethod();
+
+        if (INTERNAL_PATH.matches(PathContainer.parsePath(path))) {
+            rebotarPeticion(response, "Ruta no encontrada", HttpStatus.NOT_FOUND);
+            return;
+        }
 
         System.out.println("[JWT FILTER] " + method + " " + path);
         //  Rutas públicas que se saltan la validación
@@ -58,68 +73,60 @@ public class JwtValidationFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (path.contains("/internal/")) {
-            System.out.println("[GATEWAY] Comunicacion interna autorizada");
-            filterChain.doFilter(request, response);
-            return;
-        }
-
         // Revisión de cabeceras
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+        if (authHeader == null) {
             rebotarPeticion(response, "Falta cabecera Authorization", HttpStatus.UNAUTHORIZED);
             return;
         }
-
         if (!authHeader.startsWith("Bearer ")) {
-            rebotarPeticion(response, "Formato de token no es Bearer", HttpStatus.UNAUTHORIZED);
+            rebotarPeticion(response, "Formato de token incorrecto", HttpStatus.UNAUTHORIZED);
             return;
         }
 
         String tokenPuro = authHeader.substring(7);
 
+        String userEmail;
         // Validación JWT
         try {
             var claims = Jwts.parser()
-                    .verifyWith(CLAVE_SECRETA)
+                    .verifyWith(jwtKey)
                     .build()
                     .parseSignedClaims(tokenPuro)
                     .getPayload();
 
-            String userEmail = claims.get("email", String.class);
-
-
-            HttpServletRequest wrappedRequest = new HttpServletRequestWrapper(request) {
-                @Override
-                public String getHeader(String name) {
-                    if ("X-User-Email".equalsIgnoreCase(name)) {
-                        return userEmail;
-                    }
-                    return super.getHeader(name);
-                }
-
-                @Override
-                public Enumeration<String> getHeaders(String name) {
-                    if ("X-User-Email".equalsIgnoreCase(name)) {
-                        return Collections.enumeration(Collections.singletonList(userEmail));
-                    }
-                    return super.getHeaders(name);
-                }
-
-                @Override
-                public Enumeration<String> getHeaderNames() {
-                    List<String> names = Collections.list(super.getHeaderNames());
-                    names.add("X-User-Email");
-                    return Collections.enumeration(names);
-                }
-            };
-
-            filterChain.doFilter(wrappedRequest, response);
-
+            userEmail = claims.get("email", String.class);
         } catch (Exception e) {
-            System.err.println("[GATEWAY ERROR] Falló la validación del Token: " + e.getMessage());
-            rebotarPeticion(response, "Token invalido o vencido: " + e.getMessage(), HttpStatus.UNAUTHORIZED);
+            rebotarPeticion(response, "Token invalido o vencido", HttpStatus.UNAUTHORIZED);
+            return;
         }
+
+        HttpServletRequest wrappedRequest = new HttpServletRequestWrapper(request) {
+            @Override
+            public String getHeader(String name) {
+                if ("X-User-Email".equalsIgnoreCase(name)) {
+                    return userEmail;
+                }
+                return super.getHeader(name);
+            }
+
+            @Override
+            public Enumeration<String> getHeaders(String name) {
+                if ("X-User-Email".equalsIgnoreCase(name)) {
+                    return Collections.enumeration(Collections.singletonList(userEmail));
+                }
+                return super.getHeaders(name);
+            }
+
+            @Override
+            public Enumeration<String> getHeaderNames() {
+                List<String> names = Collections.list(super.getHeaderNames());
+                names.add("X-User-Email");
+                return Collections.enumeration(names);
+            }
+        };
+
+        filterChain.doFilter(wrappedRequest, response);
     }
 
     // Método auxiliar para rechazar la petición síncrona
