@@ -68,7 +68,9 @@ public class JwtValidationFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (path.startsWith("/api/v1/usuarios") && "POST".equalsIgnoreCase(method)) {
+        if ("POST".equalsIgnoreCase(method) && (path.equals("/api/v1/usuarios")
+                || path.equals("/api/v1/usuarios/credenciales/solicitar")
+                || path.equals("/api/v1/usuarios/credenciales/restablecer"))) {
             filterChain.doFilter(request, response);
             return;
         }
