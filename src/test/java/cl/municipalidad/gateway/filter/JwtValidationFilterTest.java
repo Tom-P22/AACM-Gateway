@@ -77,6 +77,25 @@ class JwtValidationFilterTest {
     }
 
     @Test
+    void encargadoSoloPuedeLeerElPanelOperativo() throws Exception {
+        String token = Jwts.builder().subject("Encargado")
+                .claim("roles", java.util.List.of("ENCARGADO")).claim("email", "encargado@example.com")
+                .signWith(Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8))).compact();
+        var read = new MockHttpServletRequest("GET", "/api/v1/reservas/administracion");
+        read.addHeader("Authorization", "Bearer " + token);
+        filter.doFilter(read, response, chain);
+        assertNotNull(chain.getRequest());
+
+        chain.reset();
+        var write = new MockHttpServletRequest("PUT", "/api/v1/reservas/administracion/1/cancelar");
+        write.addHeader("Authorization", "Bearer " + token);
+        var rejected = new MockHttpServletResponse();
+        filter.doFilter(write, rejected, chain);
+        assertEquals(403, rejected.getStatus());
+        assertNull(chain.getRequest());
+    }
+
+    @Test
     void rechazaUnaRutaProtegidaSinToken() throws Exception {
         filter.doFilter(new MockHttpServletRequest("GET", "/api/v1/canchas"), response, chain);
 

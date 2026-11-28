@@ -33,6 +33,10 @@ public class JwtValidationFilter extends OncePerRequestFilter {
     private static final PathPattern INTERNAL_PATH =
             PathPatternParser.defaultInstance.parse("/api/v1/{servicio}/internal/{*rest}");
 
+    private static final java.util.Set<String> LECTURAS_ENCARGADO = java.util.Set.of(
+            "/api/v1/usuarios/perfil", "/api/v1/canchas", "/api/v1/inventario/catalogo/administracion",
+            "/api/v1/reservas/administracion");
+
     private final SecretKey jwtKey;
 
     public JwtValidationFilter(@Value("${JWT_SECRET}") String jwtSecret) {
@@ -77,6 +81,7 @@ public class JwtValidationFilter extends OncePerRequestFilter {
 
         if ("GET".equals(method) && ("/api/v1/canchas/catalogo".equals(path)
                 || "/api/v1/inventario/catalogo".equals(path)
+                || "/api/v1/usuarios/noticias".equals(path)
                 || "/api/v1/pagos/webpay/tarifa".equals(path))) {
             filterChain.doFilter(request, response);
             return;
@@ -110,6 +115,12 @@ public class JwtValidationFilter extends OncePerRequestFilter {
                     .getPayload();
 
             userEmail = claims.get("email", String.class);
+            var roles = claims.get("roles", List.class);
+            if (roles != null && roles.contains("ENCARGADO")
+                    && (!"GET".equals(method) || !LECTURAS_ENCARGADO.contains(path))) {
+                rebotarPeticion(response, "El encargado solo puede consultar el catálogo y las reservas", HttpStatus.FORBIDDEN);
+                return;
+            }
         } catch (Exception e) {
             rebotarPeticion(response, "Token invalido o vencido", HttpStatus.UNAUTHORIZED);
             return;
