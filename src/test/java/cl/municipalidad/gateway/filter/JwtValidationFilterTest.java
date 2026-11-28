@@ -57,6 +57,26 @@ class JwtValidationFilterTest {
     }
 
     @Test
+    void webpaySoloExponeTarifaYRetornoSinSesion() throws Exception {
+        String base = "/api/v1/pagos/webpay";
+        for (String method : new String[] {"GET", "POST"}) {
+            chain.reset();
+            filter.doFilter(new MockHttpServletRequest(method, base + "/retorno"), response, chain);
+            assertNotNull(chain.getRequest());
+        }
+        chain.reset();
+        filter.doFilter(new MockHttpServletRequest("GET", base + "/tarifa"), response, chain);
+        assertNotNull(chain.getRequest());
+        for (String path : new String[] {"/reservas/1", "/confirmar/orden", "/tarifa"}) {
+            chain.reset();
+            var result = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest("POST", base + path), result, chain);
+            assertEquals(401, result.getStatus());
+            assertNull(chain.getRequest());
+        }
+    }
+
+    @Test
     void rechazaUnaRutaProtegidaSinToken() throws Exception {
         filter.doFilter(new MockHttpServletRequest("GET", "/api/v1/canchas"), response, chain);
 
