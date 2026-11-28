@@ -39,14 +39,16 @@ class JwtValidationFilterTest {
 
     @Test
     void permiteListarElCatalogoSinToken() throws Exception {
-        filter.doFilter(new MockHttpServletRequest("GET", "/api/v1/canchas/catalogo"), response, chain);
-
-        assertNotNull(chain.getRequest());
+        for (String path : new String[] {"/api/v1/canchas/catalogo", "/api/v1/inventario/catalogo"}) {
+            chain.reset();
+            filter.doFilter(new MockHttpServletRequest("GET", path), response, chain);
+            assertNotNull(chain.getRequest());
+        }
     }
 
     @Test
     void elCatalogoPublicoNoHabilitaEscriturasNiReservas() throws Exception {
-        for (String path : new String[] {"/api/v1/canchas/catalogo", "/api/v1/reservas"}) {
+        for (String path : new String[] {"/api/v1/canchas/catalogo", "/api/v1/inventario/catalogo", "/api/v1/inventario/asignar", "/api/v1/reservas"}) {
             var result = new MockHttpServletResponse();
             filter.doFilter(new MockHttpServletRequest("POST", path), result, chain);
             assertEquals(401, result.getStatus());

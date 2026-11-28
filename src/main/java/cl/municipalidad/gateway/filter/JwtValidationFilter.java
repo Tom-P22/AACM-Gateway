@@ -73,7 +73,8 @@ public class JwtValidationFilter extends OncePerRequestFilter {
             return;
         }
 
-        if ("GET".equals(method) && "/api/v1/canchas/catalogo".equals(path)) {
+        if ("GET".equals(method) && ("/api/v1/canchas/catalogo".equals(path)
+                || "/api/v1/inventario/catalogo".equals(path))) {
             filterChain.doFilter(request, response);
             return;
         }
